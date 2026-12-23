@@ -31,6 +31,13 @@ import { $, esc, ler, laco, restante, LETRAS } from './common.js';
     const a = JSON.stringify([S.phase, S.q && S.q.id, S.answered, S.groupsCount, S.reveal && S.reveal.counts, S.ranking, S.draw && S.draw.length, S.phase === 'question' && restante(S) > 0]);
     if (a === assin) return; assin = a;
     const t = $('#t'); const q = S.q;
+    const rodada = rv => {
+      const nomes = {}; (S.ranking || []).forEach(r => nomes[r.id] = r.name);
+      const lin = Object.keys(nomes).map(id => ({ n: nomes[id], p: rv.pts[id] }))
+        .sort((a, b) => (b.p ?? -1) - (a.p ?? -1) || a.n.localeCompare(b.n, 'pt'));
+      const txt = p => p === 1 ? '<span class="lime">+1 acertou</span>' : p === 2 ? '<span class="lime">+2 mais votada</span>' : p === 0 ? '<span class="mute">0</span>' : '<span class="mute">não respondeu</span>';
+      return `<table>${lin.map(l => `<tr><td>${esc(l.n)}</td><td>${txt(l.p)}</td></tr>`).join('')}</table>`;
+    };
     const placar = () => `<table>${(S.ranking || []).map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td class="lime">${r.points}</td></tr>`).join('')}</table>`;
     if (S.phase === 'lobby') {
       t.innerHTML = `<h1>Quiz da Saideira</h1><div class="row" style="align-items:flex-start;gap:4vw"><div><p class="q">Entra com o celular do grupo:</p><p class="lime q">${esc(entrar)}</p><p class="cnt lime">${S.groupsCount}</p><p class="mute">grupos prontos</p></div><img alt="QR code para entrar" style="flex:0 0 auto;width:min(32vw,360px);background:#fff;padding:12px;border-radius:12px" src="https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(entrar)}"></div>`;
@@ -47,9 +54,9 @@ import { $, esc, ler, laco, restante, LETRAS } from './common.js';
       tick(); return;
     }
     if (S.phase === 'reveal') {
-      if (q.tiebreak) { t.innerHTML = `${cab}<p class="q">Palpites encerrados.</p>${placar()}`; return; }
+      if (q.tiebreak) { t.innerHTML = `${cab}<p class="q">Palpites encerrados.</p>`; return; }
       const rv = S.reveal; const max = Math.max(1, ...LETRAS.map(l => rv.counts[l]));
-      t.innerHTML = `${cab}<div class="opts" style="grid-template-columns:1fr">${q.options.map((o, i) => { const l = LETRAS[i]; const tag = rv.correct === l ? '<span class="lime"> ✓ certa +1</span>' : rv.top.includes(l) ? '<span class="lime"> mais votada +2</span>' : ''; return `<div class="opt" style="${rv.correct === l ? 'border-color:var(--lime);box-shadow:inset 0 0 0 3px var(--lime)' : ''}"><b>${l}</b><span style="flex:1">${esc(o)}${tag}<div class="track" style="margin-top:8px"><i style="width:${rv.counts[l] / max * 100}%"></i></div></span><b style="width:auto">${rv.counts[l]}</b></div>`; }).join('')}</div>${rv.correct ? '' : '<p class="mute">Sem resposta certa marcada: vale só a mais votada.</p>'}<h2>Placar</h2>${placar()}`;
+      t.innerHTML = `${cab}<div class="opts" style="grid-template-columns:1fr">${q.options.map((o, i) => { const l = LETRAS[i]; const tag = rv.correct === l ? '<span class="lime"> ✓ certa +1</span>' : rv.top.includes(l) ? '<span class="lime"> mais votada +2</span>' : ''; return `<div class="opt" style="${rv.correct === l ? 'border-color:var(--lime);box-shadow:inset 0 0 0 3px var(--lime)' : ''}"><b>${l}</b><span style="flex:1">${esc(o)}${tag}<div class="track" style="margin-top:8px"><i style="width:${rv.counts[l] / max * 100}%"></i></div></span><b style="width:auto">${rv.counts[l]}</b></div>`; }).join('')}</div>${rv.correct ? '' : '<p class="mute">Sem resposta certa marcada: vale só a mais votada.</p>'}<h2>Pontos desta pergunta</h2>${rodada(rv)}`;
     }
   }
   function tick() {

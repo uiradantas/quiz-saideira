@@ -1,5 +1,5 @@
 // Endereço do Apps Script (Web App). Trocar aqui se o script for reimplantado com outro endereço.
-export const API = '__API_URL__';
+export const API = 'https://script.google.com/macros/s/AKfycbzdIIIZrFmamDa9QePx4SZhWC269MvbNoaB6-5KPkG0Fkrhqzepm0PCIJUmN3HrLMC5lQ/exec';
 export const LETRAS = ['A', 'B', 'C', 'D', 'E'];
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

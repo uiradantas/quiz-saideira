@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Quiz da Saideira</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+details.card>summary{cursor:pointer;font-family:Archivo,sans-serif;font-weight:800;font-size:20px;list-style:none}
+details.card>summary::after{content:' ▾';color:var(--mute)}
+.qitem{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.qitem p{flex:1;font-size:15px}
+.ok{color:var(--lime)}
+.conf{border:1px solid var(--alert);border-radius:14px;padding:12px;display:grid;gap:8px}
+</style>
+</head>
+<body>
+<div class="top"><b>Admin · Quiz da Saideira</b><span><a href="./" style="color:var(--mute)">grupos</a> · <a href="tela.html" style="color:var(--mute)">telão</a></span></div>
+<main>
+  <p id="load" class="mute">Carregando…</p>
+
+  <section id="login" class="card" hidden>
+    <h1 id="ltit">Entrar</h1>
+    <p id="ltxt" class="mute"></p>
+    <div><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password"></div>
+    <p id="lerr" class="err"></p>
+    <button id="blogin" class="pri">Entrar</button>
+  </section>
+
+  <section id="painel" hidden style="display:grid;gap:16px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2 id="fase"></h2><span id="tempo" class="big lime"></span></div>
+      <p id="qtxt"></p>
+      <div class="row">
+        <button id="b-comecar" class="pri">Começar quiz</button>
+        <button id="b-encerrar" class="pri">Encerrar e mostrar resposta</button>
+        <button id="b-proxima" class="pri">Próxima pergunta</button>
+      </div>
+      <div class="row">
+        <button id="b-voltar" class="sm">◀ Voltar uma</button>
+        <button id="b-reabrir" class="sm">Reabrir com tempo novo</button>
+        <button id="b-final" class="sm">Ir pro resultado final</button>
+        <button id="b-lobby" class="sm">Voltar pra espera</button>
+      </div>
+      <div class="row"><label for="dur" style="flex:0 0 auto;margin:0">Tempo por pergunta</label>
+        <select id="dur" style="flex:1"><option>20</option><option>30</option><option>45</option><option>60</option><option>90</option><option>120</option></select></div>
+      <div id="certaBox" class="row"><label for="certa" style="flex:0 0 auto;margin:0">Resposta certa</label>
+        <select id="certa" style="flex:1"><option value="">Sem resposta certa</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option></select></div>
+      <div id="votos"></div>
+    </div>
+
+    <div class="card">
+      <h2>Grupos <span id="gcount" class="mute"></span></h2>
+      <table><thead><tr><th>Grupo</th><th>Resp.</th><th>Pts</th><th></th></tr></thead><tbody id="gtab"></tbody></table>
+      <details><summary class="mute">+ Criar grupo pelo admin</summary>
+        <div style="display:grid;gap:8px;margin-top:8px"><input id="ngnome" placeholder="Nome do grupo"><textarea id="ngmem" placeholder="Participantes, um por linha"></textarea><button id="bngrupo">Criar</button></div>
+      </details>
+      <div id="geditor"></div>
+    </div>
+
+    <details class="card" id="pergBox">
+      <summary>Perguntas</summary>
+      <p class="mute" style="font-size:14px">Ordem dentro de cada tema. No jogo os temas se intercalam. Toque numa pergunta pra editar.</p>
+      <button id="bnova">+ Nova pergunta</button>
+      <div id="qeditor"></div>
+      <div id="qlista"></div>
+    </details>
+
+    <div class="card">
+      <h2>Desempate e final</h2>
+      <div class="row"><input id="tbreal" inputmode="numeric" placeholder="Número real do desempate"><button id="btb" class="sm" style="flex:0 0 auto">Salvar</button></div>
+      <div id="rank"></div>
+      <button id="bsortear" class="pri">Sortear ordem do amigo da onça</button>
+      <div id="draw"></div>
+    </div>
+
+    <div class="card">
+      <h2>Zerar quiz</h2>
+      <p class="mute">Apaga respostas, ajustes e sorteio. As perguntas ficam.</p>
+      <div class="row"><button id="bzerar1" class="dan">Zerar (manter grupos)</button><button id="bzerar2" class="dan">Zerar tudo</button></div>
+      <div id="zconf"></div>
+    </div>
+  </section>
+</main>
+<script type="module">
+import { $, esc, store, ler, enviar, laco, restante, toast, LETRAS } from './common.js';
+{
+  let adm = store.get('adm'), D = null, editando = null;
+
+  async function op(o, extra = {}) {
+    try {
+      const r = await enviar({ op: o, adm, ...extra });
+      if (r.erro === 'sessao') { sair(); return null; }
+      if (r.erro) { toast(r.erro); return null; }
+      await carregar(); return r;
+    } catch { toast('Sem conexão. Tenta de novo.'); return null; }
+  }
+  function sair() { store.del('adm'); adm = null; $('#painel').hidden = true; telaLogin(); }
+
+  async function telaLogin() {
+    $('#load').hidden = true; $('#login').hidden = false;
+    const r = await enviar({ op: 'senhaExiste' }).catch(() => ({}));
+    const criar = !r.existe;
+    $('#ltit').textContent = criar ? 'Criar senha do admin' : 'Entrar';
+    $('#ltxt').textContent = criar ? 'Primeiro acesso: escolha a senha do painel. Guarde bem, não tem como recuperar.' : '';
+    $('#blogin').textContent = criar ? 'Criar senha e entrar' : 'Entrar';
+    $('#blogin').onclick = async () => {
+      $('#lerr').textContent = ''; $('#blogin').disabled = true;
+      try {
+        const x = await enviar({ op: criar ? 'criarSenha' : 'login', senha: $('#senha').value });
+        if (x.erro) $('#lerr').textContent = x.erro;
+        else { adm = x.adm; store.set('adm', adm); $('#senha').value = ''; $('#login').hidden = true; iniciar(); }
+      } catch { $('#lerr').textContent = 'Sem conexão.'; }
+      $('#blogin').disabled = false;
+    };
+  }
+
+  const nomeFase = { lobby: 'Esperando começar', question: 'Pergunta aberta', reveal: 'Mostrando resposta', final: 'Resultado final' };
+  async function carregar() {
+    const d = await ler({ adm });
+    if (d.erro === 'sessao') { sair(); return; }
+    D = d; desenhar();
+  }
+
+  function desenhar() {
+    const st = D.st, q = D.q;
+    $('#fase').textContent = nomeFase[st.phase] + (q ? ` · ${q.id === 'D' ? 'Desempate' : `${D.num}/${D.total}`}` : '');
+    $('#qtxt').textContent = q ? q.text : '';
+    $('#b-comecar').hidden = st.phase !== 'lobby';
+    $('#b-encerrar').hidden = st.phase !== 'question';
+    $('#b-proxima').hidden = st.phase !== 'reveal';
+    $('#dur').value = String(D.defDur);
+    $('#certaBox').hidden = !q || q.id === 'D';
+    if (q && q.id !== 'D' && document.activeElement !== $('#certa')) $('#certa').value = q.correct || '';
+    const gs = D.groups;
+    $('#gcount').textContent = `(${gs.length})`;
+    if (q && q.id !== 'D' && D.calc) {
+      const c = D.calc.cont;
+      $('#votos').innerHTML = `<p class="mute">Votos: ${LETRAS.map(l => `<b class="${q.correct === l ? 'ok' : ''}">${l}</b> ${c[l]}`).join(' · ')}</p>`;
+    } else if (q && q.id === 'D') {
+      $('#votos').innerHTML = `<p class="mute">Palpites: ${gs.map(g => `${esc(g.name)}: ${D.answers[g.id] ?? '—'}`).join(' · ')}</p>`;
+    } else $('#votos').innerHTML = '';
+    $('#gtab').innerHTML = gs.map(g => `<tr><td><b>${esc(g.name)}</b><br><small class="mute">${esc(g.members.join(', '))}</small></td><td>${q ? (D.answers[g.id] != null ? `<span class="ok">✓ ${esc(D.answers[g.id])}</span>` : '—') : ''}</td><td>${g.total}${g.adj ? `<br><small class="mute">aj ${g.adj > 0 ? '+' : ''}${g.adj}</small>` : ''}</td><td><div class="row" style="flex-wrap:nowrap"><button class="sm" data-aj="1" data-g="${g.id}">+1</button><button class="sm" data-aj="-1" data-g="${g.id}">−1</button><button class="sm" data-ed="${g.id}">✎</button></div></td></tr>`).join('');
+    $('#gtab').querySelectorAll('[data-aj]').forEach(b => b.onclick = () => op('ajuste', { gid: b.dataset.g, delta: Number(b.dataset.aj) }));
+    $('#gtab').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarGrupo(b.dataset.ed));
+    if (document.activeElement !== $('#tbreal')) $('#tbreal').value = D.tbReal ?? '';
+    $('#rank').innerHTML = `<table>${D.ranking.map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td>${r.points}</td><td class="mute">${r.tb != null ? 'palpite ' + r.tb : ''}</td></tr>`).join('')}</table>`;
+    $('#draw').innerHTML = D.draw ? `<ol>${D.draw.map(x => `<li>${esc(x.name)} <span class="mute">(${esc(x.group)})</span></li>`).join('')}</ol><button id="bcopiar">Copiar lista pro WhatsApp</button>` : '';
+    if (D.draw) $('#bcopiar').onclick = () => {
+      const txt = '*Ordem do amigo da onça*\n' + D.draw.map((x, i) => `${i + 1}. ${x.name} (${x.group})`).join('\n');
+      navigator.clipboard.writeText(txt).then(() => toast('Lista copiada.')).catch(() => toast('Não deu pra copiar.'));
+    };
+    if (!editando) listaPerguntas();
+  }
+
+  function tick() {
+    if (!D) return;
+    $('#tempo').textContent = D.st.phase === 'question' ? restante(D.st) + 's' : '';
+  }
+
+  function editarGrupo(id) {
+    const g = D.groups.find(x => x.id === id); if (!g) return;
+    $('#geditor').innerHTML = `<div class="conf"><h3>Editar ${esc(g.name)}</h3><input id="egn" value="${esc(g.name)}"><textarea id="egm">${esc(g.members.join('\n'))}</textarea><div class="row"><button id="egs" class="pri sm">Salvar</button><button id="egl" class="sm">Copiar link de acesso</button><button id="egc" class="sm">Cancelar</button><button id="egd" class="dan sm">Apagar grupo</button></div></div>`;
+    $('#egs').onclick = async () => { if (await op('editarGrupo', { gid: id, name: $('#egn').value, members: $('#egm').value })) $('#geditor').innerHTML = ''; };
+    $('#egc').onclick = () => $('#geditor').innerHTML = '';
+    $('#egl').onclick = async () => { const r = await op('linkGrupo', { gid: id }); if (r) { const u = new URL('./', location.href); u.search = `g=${r.gid}&t=${r.tok}`; navigator.clipboard.writeText(u.href).then(() => toast('Link copiado. Abra no outro celular.')).catch(() => toast(u.href)); } };
+    $('#egd').onclick = () => { $('#egd').outerHTML = `<button id="egd2" class="dan sm">Confirmar: apagar ${esc(g.name)}</button>`; $('#egd2').onclick = async () => { if (await op('apagarGrupo', { gid: id })) $('#geditor').innerHTML = ''; }; };
+  }
+
+  function listaPerguntas() {
+    const qs = D.perguntas; let tema = '';
+    $('#qlista').innerHTML = qs.map(q => {
+      const cab = q.theme !== tema ? `<h3 style="margin-top:12px">${esc(q.theme)}</h3>` : ''; tema = q.theme;
+      const pos = D.ordem.indexOf(q.id) + 1;
+      return `${cab}<div class="qitem"><span class="mute" style="width:28px">${q.id === 'D' ? '★' : pos}</span><p data-q="${q.id}" style="cursor:pointer">${esc(q.text)} ${q.id === 'D' ? '' : `<b class="${q.correct ? 'ok' : 'mute'}">${q.correct || 'sem certa'}</b>`}</p>${q.id === 'D' ? '' : `<button class="sm" data-up="${q.id}">↑</button><button class="sm" data-dn="${q.id}">↓</button>`}</div>`;
+    }).join('');
+    $('#qlista').querySelectorAll('[data-q]').forEach(el => el.onclick = () => editarPergunta(el.dataset.q));
+    const id = v => (isNaN(Number(v)) ? v : Number(v));
+    $('#qlista').querySelectorAll('[data-up]').forEach(b => b.onclick = () => op('moverPergunta', { id: id(b.dataset.up), dir: -1 }));
+    $('#qlista').querySelectorAll('[data-dn]').forEach(b => b.onclick = () => op('moverPergunta', { id: id(b.dataset.dn), dir: 1 }));
+  }
+
+  function editarPergunta(qid) {
+    const q = qid == null ? { id: null, theme: '', text: '', options: ['', '', '', '', ''], correct: null } : D.perguntas.find(x => String(x.id) === String(qid));
+    if (!q) return; editando = q.id ?? 'novo';
+    const temas = [...new Set(D.perguntas.filter(x => x.id !== 'D').map(x => x.theme))];
+    const des = q.id === 'D';
+    $('#qeditor').innerHTML = `<div class="conf"><h3>${q.id == null ? 'Nova pergunta' : des ? 'Desempate' : 'Editar pergunta'}</h3>
+      ${des ? '' : `<div><label>Tema</label><input id="qtema" list="temas" value="${esc(q.theme)}"><datalist id="temas">${temas.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>`}
+      <div><label>Pergunta</label><textarea id="qtexto" maxlength="300">${esc(q.text)}</textarea></div>
+      ${des ? '' : LETRAS.map((l, i) => `<div><label>${l})</label><input id="qo${i}" maxlength="140" value="${esc(q.options[i])}"></div>`).join('') + `<div><label>Resposta certa</label><select id="qcerta"><option value="">Sem resposta certa</option>${LETRAS.map(l => `<option ${q.correct === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`}
+      ${D.st.phase === 'question' || D.st.phase === 'reveal' ? '<p class="err">Quiz em andamento: adicionar ou apagar pergunta pode mudar a ordem das próximas.</p>' : ''}
+      <div class="row"><button id="qsalvar" class="pri sm">Salvar</button><button id="qcanc" class="sm">Cancelar</button>${q.id != null && !des ? '<button id="qapagar" class="dan sm">Apagar pergunta</button>' : ''}</div></div>`;
+    const fechar = () => { editando = null; $('#qeditor').innerHTML = ''; listaPerguntas(); };
+    $('#qcanc').onclick = fechar;
+    $('#qsalvar').onclick = async () => {
+      const nq = des ? { id: 'D', text: $('#qtexto').value } : { id: q.id, theme: $('#qtema').value, text: $('#qtexto').value, options: LETRAS.map((_, i) => $('#qo' + i).value), correct: $('#qcerta').value || null };
+      if (await op('salvarPergunta', { q: nq })) { toast('Pergunta salva.'); fechar(); }
+    };
+    if ($('#qapagar')) $('#qapagar').onclick = () => { $('#qapagar').outerHTML = '<button id="qapagar2" class="dan sm">Confirmar: apagar</button>'; $('#qapagar2').onclick = async () => { if (await op('apagarPergunta', { id: q.id })) fechar(); }; };
+    $('#qeditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function iniciar() {
+    $('#load').hidden = true; $('#painel').hidden = false;
+    for (const o of ['comecar', 'encerrar', 'proxima', 'voltar', 'reabrir', 'final', 'lobby']) $('#b-' + o).onclick = () => op(o);
+    $('#dur').onchange = () => op('duracao', { dur: Number($('#dur').value) });
+    $('#certa').onchange = () => op('certa', { qid: D.q.id, letra: $('#certa').value });
+    $('#btb').onclick = () => op('tbReal', { value: $('#tbreal').value }).then(r => r && toast('Desempate salvo.'));
+    $('#bsortear').onclick = () => op('sortear');
+    $('#bngrupo').onclick = async () => { if (await op('criarGrupo', { name: $('#ngnome').value, members: $('#ngmem').value })) { $('#ngnome').value = ''; $('#ngmem').value = ''; } };
+    $('#bnova').onclick = () => editarPergunta(null);
+    const zerar = manter => { $('#zconf').innerHTML = `<div class="conf"><p>Tem certeza? ${manter ? 'Os grupos ficam.' : 'Os grupos também vão ser apagados.'}</p><div class="row"><button id="zsim" class="dan sm">Sim, zerar</button><button id="znao" class="sm">Cancelar</button></div></div>`; $('#znao').onclick = () => $('#zconf').innerHTML = ''; $('#zsim').onclick = async () => { if (await op('zerar', { manterGrupos: manter })) $('#zconf').innerHTML = ''; }; };
+    $('#bzerar1').onclick = () => zerar(true); $('#bzerar2').onclick = () => zerar(false);
+    laco(carregar, 2500); setInterval(tick, 500);
+  }
+
+  if (adm) iniciar(); else telaLogin();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Saideira de 2026 · Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="top"><b>A Saideira de 2026 · Quiz</b><span>salva. + Rua Zero</span></div>
+<main>
+  <p id="load" class="mute">Carregando…</p>
+
+  <section id="criar" class="card" hidden>
+    <h1>Monte o seu grupo</h1>
+    <p class="mute">Um celular por grupo. É nele que vocês respondem o quiz.</p>
+    <div><label for="gnome">Nome do grupo</label><input id="gnome" maxlength="40" autocomplete="off"></div>
+    <div><label for="gmem">Participantes</label><textarea id="gmem" placeholder="Um nome por linha"></textarea>
+      <p class="mute" style="font-size:14px;margin-top:6px">Coloque todo mundo: a lista entra no sorteio do amigo da onça.</p></div>
+    <p id="cerr" class="err"></p>
+    <button id="bcriar" class="pri">Criar grupo</button>
+  </section>
+
+  <section id="jogo" hidden>
+    <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between"><h3 id="mnome"></h3><span id="mtot" class="pill lime"></span></div>
+      <p id="mmem" class="mute" style="font-size:14px"></p>
+    </div>
+    <div id="tela" class="card"></div>
+  </section>
+</main>
+<script type="module">
+import { $, esc, pts, store, ler, enviar, laco, restante, toast, LETRAS } from './common.js';
+{
+  const url = new URLSearchParams(location.search);
+  if (url.get('g') && url.get('t')) { store.set('gid', url.get('g')); store.set('tok', url.get('t')); history.replaceState(null, '', location.pathname); }
+  let gid = store.get('gid'), tok = store.get('tok'), S = null, enviando = false;
+
+  function mostrar() {
+    $('#load').hidden = true;
+    $('#criar').hidden = !!gid; $('#jogo').hidden = !gid;
+  }
+
+  $('#bcriar').onclick = async () => {
+    $('#cerr').textContent = ''; $('#bcriar').disabled = true;
+    try {
+      const r = await enviar({ op: 'criarGrupo', name: $('#gnome').value, members: $('#gmem').value });
+      if (r.erro) { $('#cerr').textContent = r.erro; return; }
+      gid = r.id; tok = r.tok; store.set('gid', gid); store.set('tok', tok); mostrar(); atualizar();
+    } catch { $('#cerr').textContent = 'Não consegui criar. Tenta de novo.'; }
+    finally { $('#bcriar').disabled = false; }
+  };
+
+  async function responder(v) {
+    if (enviando) return; enviando = true;
+    try {
+      const r = await enviar({ op: 'responder', gid, tok, qid: S.q.id, value: v });
+      if (r.erro === 'tempo' || r.erro === 'fechada') toast('O tempo acabou.');
+      else if (r.erro) toast('Não deu pra enviar. Tenta de novo.');
+      else { S.mine = r.value; desenhar(true); }
+    } catch { toast('Sem conexão. Tenta de novo.'); }
+    enviando = false;
+  }
+
+  let assin = '';
+  function desenhar(forcar) {
+    if (!S) return;
+    const a = JSON.stringify([S.phase, S.q && S.q.id, S.mine, S.phase === 'question' && restante(S) > 0, S.me && S.me.total, S.reveal && S.reveal.counts, S.draw && S.draw.length, S.ranking && S.ranking.length]);
+    if (!forcar && a === assin) return; assin = a;
+    if (S.me) { $('#mnome').textContent = S.me.name; $('#mmem').textContent = S.me.members.join(', '); $('#mtot').textContent = pts(S.me.total); }
+    const t = $('#tela'); const q = S.q;
+    if (S.phase === 'lobby') { t.innerHTML = `<h2>Aguardando o quiz começar</h2><p class="mute">Deixa essa tela aberta. As perguntas aparecem aqui.</p>`; return; }
+    if (S.phase === 'final') {
+      const rk = (S.ranking || []).map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td>${r.points}</td></tr>`).join('');
+      const dr = S.draw ? `<h3 style="margin-top:8px">Ordem do amigo da onça</h3><ol>${S.draw.map(d => `<li>${esc(d.name)} <span class="mute">(${esc(d.group)})</span></li>`).join('')}</ol>` : '';
+      t.innerHTML = `<h2>Resultado final</h2><table><tr><th></th><th>Grupo</th><th>Pontos</th></tr>${rk}</table>${dr}`; return;
+    }
+    if (!q) { t.innerHTML = `<p class="mute">Aguardando…</p>`; return; }
+    const cab = `<p class="mute" style="font-size:14px">${q.tiebreak ? 'Desempate' : `Pergunta ${S.num} de ${S.total} · ${esc(q.theme)}`}</p><h2>${esc(q.text)}</h2>`;
+    if (S.phase === 'question') {
+      const seg = restante(S), aberta = seg > 0;
+      const barra = `<div id="trk" class="track ${seg <= 10 ? 'low' : ''}"><i style="width:${Math.min(100, seg / S.dur * 100)}%"></i></div><p id="seg" class="mute">${aberta ? `${seg}s` : 'Tempo esgotado'}</p>`;
+      if (q.tiebreak) {
+        t.innerHTML = `${cab}${barra}<input id="num" inputmode="numeric" placeholder="Seu palpite" ${aberta ? '' : 'disabled'} value="${S.mine ?? ''}"><button id="bnum" class="pri" ${aberta ? '' : 'disabled'}>Enviar palpite</button>${S.mine != null ? `<p class="lime">Palpite enviado: ${esc(S.mine)}</p>` : ''}`;
+        $('#bnum').onclick = () => responder($('#num').value);
+        return;
+      }
+      t.innerHTML = `${cab}${barra}<div class="opts">${q.options.map((o, i) => `<button class="opt ${S.mine === LETRAS[i] ? 'sel' : ''}" data-l="${LETRAS[i]}" ${aberta ? '' : 'disabled'}><b>${LETRAS[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>${S.mine ? `<p class="lime">Resposta enviada: ${S.mine}. Dá pra trocar até o tempo acabar.</p>` : ''}`;
+      t.querySelectorAll('.opt').forEach(b => b.onclick = () => responder(b.dataset.l));
+      return;
+    }
+    if (S.phase === 'reveal') {
+      if (q.tiebreak) { t.innerHTML = `${cab}<p>Palpites encerrados.</p>`; return; }
+      const rv = S.reveal; const meu = rv.pts[gid];
+      const por = S.mine == null ? 'Vocês não responderam.' : meu === 1 ? 'Acertaram! +1 ponto' : meu === 2 ? 'Mais votada (e errada): +2 pontos' : 'Não pontuaram nessa.';
+      t.innerHTML = `${cab}<div class="opts">${q.options.map((o, i) => { const l = LETRAS[i]; return `<div class="opt ${rv.correct === l ? 'ok' : ''} ${S.mine === l ? 'sel' : ''}" style="border:1px solid var(--line);border-radius:14px"><b>${l}</b><span>${esc(o)}<br><small class="mute">${rv.counts[l]} voto(s)${rv.correct === l ? ' · certa' : ''}${rv.top.includes(l) && rv.correct !== l ? ' · mais votada +2' : ''}</small></span></div>`; }).join('')}</div><p class="big lime">${por}</p>`;
+    }
+  }
+
+  async function atualizar() {
+    if (!gid) return;
+    const d = await ler({ gid, tok });
+    if (d.me === null) { store.del('gid'); store.del('tok'); gid = tok = null; mostrar(); return; }
+    S = d; desenhar();
+  }
+
+  mostrar();
+  if (gid) laco(atualizar, 2000); else { const id = setInterval(() => { if (gid) { clearInterval(id); laco(atualizar, 2000); } }, 500); }
+  setInterval(() => {
+    if (!S || S.phase !== 'question') return;
+    const seg = restante(S), b = $('#trk'), t = $('#seg');
+    if (b) { b.firstElementChild.style.width = Math.min(100, seg / S.dur * 100) + '%'; b.classList.toggle('low', seg <= 10); }
+    if (t) t.textContent = seg > 0 ? `${seg}s` : 'Tempo esgotado';
+    desenhar();
+  }, 1000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telão · Quiz da Saideira</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+main{max-width:1400px;padding:3vh 4vw;gap:2.5vh}
+h1{font-size:clamp(30px,5vw,72px)}
+.q{font-size:clamp(26px,3.6vw,56px)}
+.opts{grid-template-columns:1fr 1fr;gap:1.6vh}
+.opt{font-size:clamp(18px,2vw,32px);min-height:9vh;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+.opt b{font-size:clamp(22px,2.4vw,38px);width:1.4em}
+.cnt{font-size:clamp(60px,9vw,150px)}
+.lista{columns:2;font-size:clamp(18px,1.8vw,28px);column-gap:4vw}
+table{font-size:clamp(18px,2vw,32px)}
+</style>
+</head>
+<body>
+<div class="top"><b>A Saideira de 2026 · Quiz</b><span>salva. + Rua Zero</span></div>
+<main id="t"><p class="mute">Carregando…</p></main>
+<script type="module">
+import { $, esc, ler, laco, restante, LETRAS } from './common.js';
+{
+  let S = null, assin = '';
+  const entrar = new URL('./', location.href).href;
+  function desenhar() {
+    const a = JSON.stringify([S.phase, S.q && S.q.id, S.answered, S.groupsCount, S.reveal && S.reveal.counts, S.ranking, S.draw && S.draw.length, S.phase === 'question' && restante(S) > 0]);
+    if (a === assin) return; assin = a;
+    const t = $('#t'); const q = S.q;
+    const placar = () => `<table>${(S.ranking || []).map((r, i) => `<tr><td>${i + 1}º</td><td>${esc(r.name)}</td><td class="lime">${r.points}</td></tr>`).join('')}</table>`;
+    if (S.phase === 'lobby') {
+      t.innerHTML = `<h1>Quiz da Saideira</h1><div class="row" style="align-items:flex-start;gap:4vw"><div><p class="q">Entra com o celular do grupo:</p><p class="lime q">${esc(entrar)}</p><p class="cnt lime">${S.groupsCount}</p><p class="mute">grupos prontos</p></div><img alt="QR code para entrar" style="flex:0 0 auto;width:min(32vw,360px);background:#fff;padding:12px;border-radius:12px" src="https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(entrar)}"></div>`;
+      return;
+    }
+    if (S.phase === 'final') {
+      t.innerHTML = `<h1>Resultado final</h1>${placar()}${S.draw ? `<h2 style="margin-top:2vh">Ordem do amigo da onça</h2><ol class="lista">${S.draw.map(d => `<li>${esc(d.name)} <span class="mute">(${esc(d.group)})</span></li>`).join('')}</ol>` : ''}`;
+      return;
+    }
+    if (!q) { t.innerHTML = '<p class="mute">Aguardando…</p>'; return; }
+    const cab = `<p class="mute">${q.tiebreak ? 'Desempate' : `Pergunta ${S.num} de ${S.total} · ${esc(q.theme)}`}</p><p class="q t">${esc(q.text)}</p>`;
+    if (S.phase === 'question') {
+      t.innerHTML = `${cab}<div class="row" style="justify-content:space-between"><div id="trk" class="track" style="flex:1 1 60%"><i></i></div><span id="seg" class="cnt lime" style="flex:0 0 auto"></span></div>${q.tiebreak ? '<p class="q">Cada grupo manda um número.</p>' : `<div class="opts">${q.options.map((o, i) => `<div class="opt"><b>${LETRAS[i]}</b><span>${esc(o)}</span></div>`).join('')}</div>`}<p class="q">${S.answered} de ${S.groupsCount} grupos responderam</p>`;
+      tick(); return;
+    }
+    if (S.phase === 'reveal') {
+      if (q.tiebreak) { t.innerHTML = `${cab}<p class="q">Palpites encerrados.</p>${placar()}`; return; }
+      const rv = S.reveal; const max = Math.max(1, ...LETRAS.map(l => rv.counts[l]));
+      t.innerHTML = `${cab}<div class="opts" style="grid-template-columns:1fr">${q.options.map((o, i) => { const l = LETRAS[i]; const tag = rv.correct === l ? '<span class="lime"> ✓ certa +1</span>' : rv.top.includes(l) ? '<span class="lime"> mais votada +2</span>' : ''; return `<div class="opt" style="${rv.correct === l ? 'border-color:var(--lime);box-shadow:inset 0 0 0 3px var(--lime)' : ''}"><b>${l}</b><span style="flex:1">${esc(o)}${tag}<div class="track" style="margin-top:8px"><i style="width:${rv.counts[l] / max * 100}%"></i></div></span><b style="width:auto">${rv.counts[l]}</b></div>`; }).join('')}</div>${rv.correct ? '' : '<p class="mute">Sem resposta certa marcada: vale só a mais votada.</p>'}<h2>Placar</h2>${placar()}`;
+    }
+  }
+  function tick() {
+    if (!S || S.phase !== 'question') return;
+    const seg = restante(S), b = $('#trk'), s = $('#seg');
+    if (b) { b.firstElementChild.style.width = Math.min(100, seg / S.dur * 100) + '%'; b.classList.toggle('low', seg <= 10); }
+    if (s) s.textContent = seg + 's';
+    if (seg === 0) desenhar();
+  }
+  laco(async () => { S = await ler(); desenhar(); }, 2000);
+  setInterval(tick, 500);
+}
+</script>
+</body>
+</html>
